@@ -1,0 +1,36 @@
+$kind: http-request
+method: POST
+url: '{{base_url}}/api/products'
+order: 2000
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Wireless Trackball Mouse",
+      "description": "Precision thumb-operated wireless trackball mouse with dual Bluetooth.",
+      "price": 69.99,
+      "category": "electronics",
+      "stock": 25,
+      "isActive": true
+    }
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 201 Created', function () {
+        pm.response.to.have.status(201);
+      });
+
+      pm.test('Created product matches DTO contract and saves product_id', function () {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('object');
+        pm.expect(json.data.id).to.be.a('string').and.not.be.empty;
+        pm.expect(json.data.category).to.eql(json.data.category.toLowerCase());
+        pm.expect(json.data.isActive).to.be.a('boolean');
+        pm.collectionVariables.set('product_id', json.data.id);
+      });
+

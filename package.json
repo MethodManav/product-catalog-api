@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "load-test": "tsx scripts/load-test.ts",
     "verify": "tsx scripts/verify.ts",
-    "baseline": "tsx scripts/baseline.ts"
+    "baseline": "tsx scripts/baseline.ts",
+    "compare": "tsx scripts/compare-benchmark.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

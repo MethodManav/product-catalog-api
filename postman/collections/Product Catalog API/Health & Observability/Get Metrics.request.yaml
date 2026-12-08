@@ -1,0 +1,33 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/api/metrics'
+order: 2000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('Metrics snapshot contains cache and MongoDB counters', function () {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.include.all.keys(
+          'cacheHits',
+          'cacheMisses',
+          'cacheErrors',
+          'cacheHitRate',
+          'mongoReads',
+          'mongoWrites',
+          'redisConnected',
+          'mongoConnected',
+          'uptimeSeconds'
+        );
+        pm.expect(json.data.cacheHits).to.be.a('number');
+        pm.expect(json.data.cacheMisses).to.be.a('number');
+        pm.expect(json.data.cacheHitRate).to.be.a('number');
+        pm.expect(json.data.redisConnected).to.be.a('boolean');
+        pm.expect(json.data.mongoConnected).to.be.a('boolean');
+      });
+

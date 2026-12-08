@@ -1,0 +1,49 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/products?page=1&limit=10'
+order: 1000
+queryParams:
+  - key: page
+    value: '1'
+    description: Positive integer page number (default 1)
+  - key: limit
+    value: '10'
+    description: Items per page between 1 and 100 (default 10)
+  - key: category
+    value: '{{category}}'
+    description: Optional lowercase category filter
+    disabled: true
+  - key: isActive
+    value: 'true'
+    description: Optional active-status filter ("true" or "false")
+    disabled: true
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('X-Cache header matches meta.source', function () {
+        const json = pm.response.json();
+        const xCache = pm.response.headers.get('X-Cache');
+        pm.expect(['HIT', 'MISS']).to.include(xCache);
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data).to.be.an('array');
+        pm.expect(json.meta).to.be.an('object');
+        pm.expect(json.meta.source).to.eql(xCache === 'HIT' ? 'cache' : 'database');
+        pm.expect(json.meta.pagination).to.include.all.keys(
+          'page',
+          'limit',
+          'totalItems',
+          'totalPages',
+          'hasNextPage',
+          'hasPrevPage'
+        );
+
+        if (json.data.length > 0 && !pm.collectionVariables.get('product_id')) {
+          pm.collectionVariables.set('product_id', json.data[0].id);
+        }
+      });
+

@@ -1,0 +1,30 @@
+$kind: http-example
+name: 200 OK
+request:
+  method: POST
+  url: '{{baseUrl}}/api/metrics/reset'
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    - key: Content-Type
+      value: application/json; charset=utf-8
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "data": {
+          "cacheHits": 0,
+          "cacheMisses": 0,
+          "cacheErrors": 0,
+          "cacheHitRate": 0,
+          "mongoReads": 0,
+          "mongoWrites": 0,
+          "redisConnected": true,
+          "mongoConnected": true,
+          "uptimeSeconds": 125.1
+        }
+      }
+order: 1000
+

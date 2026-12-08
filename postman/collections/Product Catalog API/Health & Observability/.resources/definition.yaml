@@ -1,0 +1,5 @@
+$kind: collection
+name: Health & Observability
+description: Service health checks (MongoDB and Redis connectivity) and cache/database metrics counters.
+order: 1000
+

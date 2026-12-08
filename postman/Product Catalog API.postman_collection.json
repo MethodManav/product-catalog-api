@@ -1,0 +1,1080 @@
+{
+  "info": {
+    "_postman_id": "a7b6c5d4-1122-4334-8556-77889900aabb",
+    "name": "Product Catalog API",
+    "description": "Product Catalog REST API backed by Express, MongoDB (Mongoose), and Redis cache-aside with single-flight stampede protection and category-aware targeted invalidation.\n\n## Response Envelopes\n- Success: `{ \"success\": true, \"data\": ..., \"meta\": { ... } }`\n- Error: `{ \"success\": false, \"error\": { \"code\": \"...\", \"message\": \"...\", \"details\": ... } }`\n\n## Cache Headers\n`GET /api/products` and `GET /api/products/:id` set `X-Cache: HIT` or `X-Cache: MISS` matching `meta.source` (`\"cache\"` or `\"database\"`).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health & Observability",
+      "description": "Service health checks (MongoDB and Redis connectivity) and cache/database metrics counters.",
+      "item": [
+        {
+          "name": "Get Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 Healthy",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"status\": \"healthy\",\n    \"mongodb\": \"connected\",\n    \"redis\": \"connected\",\n    \"uptimeSeconds\": 42.18\n  }\n}"
+            },
+            {
+              "name": "503 Unhealthy",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/health",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                }
+              },
+              "status": "Service Unavailable",
+              "code": 503,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"data\": {\n    \"status\": \"unhealthy\",\n    \"mongodb\": \"disconnected\",\n    \"redis\": \"disconnected\",\n    \"uptimeSeconds\": 42.18\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 (healthy/degraded) or 503 (unhealthy)', function () {",
+                  "  pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});",
+                  "",
+                  "pm.test('Health payload matches database and Redis connectivity contract', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(pm.response.code === 200);",
+                  "  pm.expect(json.data).to.be.an('object');",
+                  "  pm.expect(['healthy', 'degraded', 'unhealthy']).to.include(json.data.status);",
+                  "  pm.expect(['connected', 'disconnected']).to.include(json.data.mongodb);",
+                  "  pm.expect(['connected', 'disconnected']).to.include(json.data.redis);",
+                  "  pm.expect(json.data.uptimeSeconds).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "metrics"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/metrics",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "metrics"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"cacheHits\": 42,\n    \"cacheMisses\": 8,\n    \"cacheErrors\": 0,\n    \"cacheHitRate\": 84,\n    \"mongoReads\": 8,\n    \"mongoWrites\": 2,\n    \"redisConnected\": true,\n    \"mongoConnected\": true,\n    \"uptimeSeconds\": 120.5\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Metrics snapshot contains cache and MongoDB counters', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.include.all.keys(",
+                  "    'cacheHits',",
+                  "    'cacheMisses',",
+                  "    'cacheErrors',",
+                  "    'cacheHitRate',",
+                  "    'mongoReads',",
+                  "    'mongoWrites',",
+                  "    'redisConnected',",
+                  "    'mongoConnected',",
+                  "    'uptimeSeconds'",
+                  "  );",
+                  "  pm.expect(json.data.cacheHits).to.be.a('number');",
+                  "  pm.expect(json.data.cacheMisses).to.be.a('number');",
+                  "  pm.expect(json.data.cacheHitRate).to.be.a('number');",
+                  "  pm.expect(json.data.redisConnected).to.be.a('boolean');",
+                  "  pm.expect(json.data.mongoConnected).to.be.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reset Metrics",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/metrics/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "metrics",
+                "reset"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/metrics/reset",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "metrics",
+                    "reset"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"cacheHits\": 0,\n    \"cacheMisses\": 0,\n    \"cacheErrors\": 0,\n    \"cacheHitRate\": 0,\n    \"mongoReads\": 0,\n    \"mongoWrites\": 0,\n    \"redisConnected\": true,\n    \"mongoConnected\": true,\n    \"uptimeSeconds\": 125.1\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('In-memory counters are reset to zero', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.cacheHits).to.eql(0);",
+                  "  pm.expect(json.data.cacheMisses).to.eql(0);",
+                  "  pm.expect(json.data.cacheErrors).to.eql(0);",
+                  "  pm.expect(json.data.cacheHitRate).to.eql(0);",
+                  "  pm.expect(json.data.mongoReads).to.eql(0);",
+                  "  pm.expect(json.data.mongoWrites).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "description": "CRUD endpoints for the product catalog with pagination, category/active filtering, and Redis cache-aside behavior.",
+      "item": [
+        {
+          "name": "List Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?page=1&limit=10&category=electronics&isActive=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Positive integer page number (default 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "description": "Items per page between 1 and 100 (default 10)"
+                },
+                {
+                  "key": "category",
+                  "value": "electronics",
+                  "description": "Optional lowercase category filter"
+                },
+                {
+                  "key": "isActive",
+                  "value": "true",
+                  "description": "Optional active-status filter (\"true\" or \"false\")"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK (Cache HIT)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products?page=1&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                },
+                {
+                  "key": "X-Cache",
+                  "value": "HIT"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": \"6752a1b4e1b0a1234567890a\",\n      \"name\": \"Wireless Trackball Mouse\",\n      \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n      \"price\": 69.99,\n      \"category\": \"electronics\",\n      \"stock\": 25,\n      \"isActive\": true,\n      \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n      \"updatedAt\": \"2026-12-06T10:00:00.000Z\"\n    }\n  ],\n  \"meta\": {\n    \"pagination\": {\n      \"page\": 1,\n      \"limit\": 10,\n      \"totalItems\": 1,\n      \"totalPages\": 1,\n      \"hasNextPage\": false,\n      \"hasPrevPage\": false\n    },\n    \"source\": \"cache\"\n  }\n}"
+            },
+            {
+              "name": "200 OK (Cache MISS)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products?page=1&limit=10",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products"
+                  ],
+                  "query": [
+                    {
+                      "key": "page",
+                      "value": "1"
+                    },
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                },
+                {
+                  "key": "X-Cache",
+                  "value": "MISS"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": \"6752a1b4e1b0a1234567890a\",\n      \"name\": \"Wireless Trackball Mouse\",\n      \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n      \"price\": 69.99,\n      \"category\": \"electronics\",\n      \"stock\": 25,\n      \"isActive\": true,\n      \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n      \"updatedAt\": \"2026-12-06T10:00:00.000Z\"\n    }\n  ],\n  \"meta\": {\n    \"pagination\": {\n      \"page\": 1,\n      \"limit\": 10,\n      \"totalItems\": 1,\n      \"totalPages\": 1,\n      \"hasNextPage\": false,\n      \"hasPrevPage\": false\n    },\n    \"source\": \"database\"\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('X-Cache header matches meta.source', function () {",
+                  "  const json = pm.response.json();",
+                  "  const xCache = pm.response.headers.get('X-Cache');",
+                  "  pm.expect(['HIT', 'MISS']).to.include(xCache);",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.meta).to.be.an('object');",
+                  "  pm.expect(json.meta.source).to.eql(xCache === 'HIT' ? 'cache' : 'database');",
+                  "  pm.expect(json.meta.pagination).to.include.all.keys(",
+                  "    'page',",
+                  "    'limit',",
+                  "    'totalItems',",
+                  "    'totalPages',",
+                  "    'hasNextPage',",
+                  "    'hasPrevPage'",
+                  "  );",
+                  "",
+                  "  if (json.data.length > 0 && !pm.collectionVariables.get('productId')) {",
+                  "    pm.collectionVariables.set('productId', json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Product",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Wireless Trackball Mouse\",\n  \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n  \"price\": 69.99,\n  \"category\": \"electronics\",\n  \"stock\": 25,\n  \"isActive\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "201 Created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Wireless Trackball Mouse\",\n  \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n  \"price\": 69.99,\n  \"category\": \"Electronics\",\n  \"stock\": 25,\n  \"isActive\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": \"6752a1b4e1b0a1234567890a\",\n    \"name\": \"Wireless Trackball Mouse\",\n    \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n    \"price\": 69.99,\n    \"category\": \"electronics\",\n    \"stock\": 25,\n    \"isActive\": true,\n    \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n    \"updatedAt\": \"2026-12-06T10:00:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "400 Validation Error",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"A\",\n  \"description\": \"Hi\",\n  \"price\": -10,\n  \"category\": \"\",\n  \"stock\": 1.5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Invalid product payload\",\n    \"details\": [\n      \"Field \\\"name\\\" must be a string between 2 and 120 characters\",\n      \"Field \\\"description\\\" must be a string between 5 and 2000 characters\",\n      \"Field \\\"price\\\" must be a non-negative finite number\",\n      \"Field \\\"category\\\" must be a non-empty string\",\n      \"Field \\\"stock\\\" must be a non-negative integer\"\n    ]\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Created product matches DTO contract and saves productId', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data).to.be.an('object');",
+                  "  pm.expect(json.data.id).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(json.data.category).to.eql(json.data.category.toLowerCase());",
+                  "  pm.expect(json.data.isActive).to.be.a('boolean');",
+                  "  pm.collectionVariables.set('productId', json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Product by ID",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{productId}}",
+                  "description": "MongoDB ObjectId of the product"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "6752a1b4e1b0a1234567890a"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                },
+                {
+                  "key": "X-Cache",
+                  "value": "HIT"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": \"6752a1b4e1b0a1234567890a\",\n    \"name\": \"Wireless Trackball Mouse\",\n    \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n    \"price\": 69.99,\n    \"category\": \"electronics\",\n    \"stock\": 25,\n    \"isActive\": true,\n    \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n    \"updatedAt\": \"2026-12-06T10:00:00.000Z\"\n  },\n  \"meta\": {\n    \"source\": \"cache\"\n  }\n}"
+            },
+            {
+              "name": "400 Invalid ObjectId",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "not-an-object-id"
+                    }
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"Invalid product id: \\\"not-an-object-id\\\"\"\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "507f1f77bcf86cd799439011"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"message\": \"Product with id \\\"507f1f77bcf86cd799439011\\\" not found\"\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Product detail matches requested id and X-Cache contract', function () {",
+                  "  const json = pm.response.json();",
+                  "  const xCache = pm.response.headers.get('X-Cache');",
+                  "  pm.expect(['HIT', 'MISS']).to.include(xCache);",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.eql(pm.variables.get('productId'));",
+                  "  pm.expect(json.meta.source).to.eql(xCache === 'HIT' ? 'cache' : 'database');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Product",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{productId}}",
+                  "description": "MongoDB ObjectId of the product to update"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 79.99,\n  \"stock\": 30\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "6752a1b4e1b0a1234567890a"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"price\": 79.99,\n  \"stock\": 30\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": \"6752a1b4e1b0a1234567890a\",\n    \"name\": \"Wireless Trackball Mouse\",\n    \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n    \"price\": 79.99,\n    \"category\": \"electronics\",\n    \"stock\": 30,\n    \"isActive\": true,\n    \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n    \"updatedAt\": \"2026-12-06T10:05:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "400 Validation Error",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "6752a1b4e1b0a1234567890a"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"At least one valid updatable field (name, description, price, category, stock, isActive) must be provided\"\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "507f1f77bcf86cd799439011"
+                    }
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"price\": 79.99\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"message\": \"Product with id \\\"507f1f77bcf86cd799439011\\\" not found\"\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Updated product reflects changed fields', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.eql(pm.variables.get('productId'));",
+                  "  pm.expect(json.data.price).to.eql(79.99);",
+                  "  pm.expect(json.data.stock).to.eql(30);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete Product",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{productId}}",
+                  "description": "MongoDB ObjectId of the product to delete"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "6752a1b4e1b0a1234567890a"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": \"6752a1b4e1b0a1234567890a\",\n    \"name\": \"Wireless Trackball Mouse\",\n    \"description\": \"Precision thumb-operated wireless trackball mouse with dual Bluetooth.\",\n    \"price\": 79.99,\n    \"category\": \"electronics\",\n    \"stock\": 30,\n    \"isActive\": true,\n    \"createdAt\": \"2026-12-06T10:00:00.000Z\",\n    \"updatedAt\": \"2026-12-06T10:05:00.000Z\"\n  }\n}"
+            },
+            {
+              "name": "404 Not Found",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/products/:id",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "products",
+                    ":id"
+                  ],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "507f1f77bcf86cd799439011"
+                    }
+                  ]
+                }
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "body": "{\n  \"success\": false,\n  \"error\": {\n    \"code\": \"NOT_FOUND\",\n    \"message\": \"Product with id \\\"507f1f77bcf86cd799439011\\\" not found\"\n  }\n}"
+            }
+          ],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Deleted product matches requested id and clears productId', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.id).to.eql(pm.variables.get('productId'));",
+                  "  pm.collectionVariables.set('productId', '');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response has JSON content type and boolean success envelope', function () {",
+          "  const contentType = pm.response.headers.get('Content-Type') || '';",
+          "  pm.expect(contentType.toLowerCase()).to.include('application/json');",
+          "  const json = pm.response.json();",
+          "  pm.expect(json).to.be.an('object');",
+          "  pm.expect(json.success).to.be.a('boolean');",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "productId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "category",
+      "value": "electronics",
+      "type": "string"
+    }
+  ]
+}

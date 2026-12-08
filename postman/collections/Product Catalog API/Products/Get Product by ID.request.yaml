@@ -1,0 +1,25 @@
+$kind: http-request
+method: GET
+url: '{{base_url}}/api/products/:id'
+order: 3000
+pathVariables:
+  - key: id
+    value: '{{product_id}}'
+    description: MongoDB ObjectId of the product
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('Product detail matches requested id and X-Cache contract', function () {
+        const json = pm.response.json();
+        const xCache = pm.response.headers.get('X-Cache');
+        pm.expect(['HIT', 'MISS']).to.include(xCache);
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.eql(pm.variables.get('product_id'));
+        pm.expect(json.meta.source).to.eql(xCache === 'HIT' ? 'cache' : 'database');
+      });
+

@@ -5,7 +5,8 @@ declare module 'autocannon' {
     method?: string;
     path?: string;
     headers?: Record<string, string>;
-    body?: string;
+    body?: string | Buffer;
+    setupRequest?: (req: AutocannonRequest, context: unknown) => AutocannonRequest;
   }
 
   export interface AutocannonOptions {

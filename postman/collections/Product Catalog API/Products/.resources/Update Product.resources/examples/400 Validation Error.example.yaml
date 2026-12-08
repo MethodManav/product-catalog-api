@@ -1,0 +1,33 @@
+$kind: http-example
+name: 400 Validation Error
+request:
+  method: PUT
+  url: '{{baseUrl}}/api/products/:id'
+  pathVariables:
+    - key: id
+      value: '6752a1b4e1b0a1234567890a'
+  headers:
+    - key: Content-Type
+      value: application/json
+  body:
+    type: json
+    content: |-
+      {}
+response:
+  statusCode: 400
+  statusText: Bad Request
+  headers:
+    - key: Content-Type
+      value: application/json; charset=utf-8
+  body:
+    type: json
+    content: |-
+      {
+        "success": false,
+        "error": {
+          "code": "VALIDATION_ERROR",
+          "message": "At least one valid updatable field (name, description, price, category, stock, isActive) must be provided"
+        }
+      }
+order: 2000
+

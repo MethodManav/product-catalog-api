@@ -1,0 +1,25 @@
+$kind: http-example
+name: 503 Unhealthy
+request:
+  method: GET
+  url: '{{baseUrl}}/health'
+response:
+  statusCode: 503
+  statusText: Service Unavailable
+  headers:
+    - key: Content-Type
+      value: application/json; charset=utf-8
+  body:
+    type: json
+    content: |-
+      {
+        "success": false,
+        "data": {
+          "status": "unhealthy",
+          "mongodb": "disconnected",
+          "redis": "disconnected",
+          "uptimeSeconds": 42.18
+        }
+      }
+order: 2000
+

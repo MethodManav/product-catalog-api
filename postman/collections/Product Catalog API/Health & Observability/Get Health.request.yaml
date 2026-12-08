@@ -1,0 +1,22 @@
+$kind: http-request
+method: GET
+url: '{{baseUrl}}/health'
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200 (healthy/degraded) or 503 (unhealthy)', function () {
+        pm.expect([200, 503]).to.include(pm.response.code);
+      });
+
+      pm.test('Health payload matches database and Redis connectivity contract', function () {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(pm.response.code === 200);
+        pm.expect(json.data).to.be.an('object');
+        pm.expect(['healthy', 'degraded', 'unhealthy']).to.include(json.data.status);
+        pm.expect(['connected', 'disconnected']).to.include(json.data.mongodb);
+        pm.expect(['connected', 'disconnected']).to.include(json.data.redis);
+        pm.expect(json.data.uptimeSeconds).to.be.a('number');
+      });
+

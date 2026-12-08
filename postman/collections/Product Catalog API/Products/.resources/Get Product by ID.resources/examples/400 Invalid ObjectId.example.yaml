@@ -1,0 +1,26 @@
+$kind: http-example
+name: 400 Invalid ObjectId
+request:
+  method: GET
+  url: '{{baseUrl}}/api/products/:id'
+  pathVariables:
+    - key: id
+      value: not-an-object-id
+response:
+  statusCode: 400
+  statusText: Bad Request
+  headers:
+    - key: Content-Type
+      value: application/json; charset=utf-8
+  body:
+    type: json
+    content: |-
+      {
+        "success": false,
+        "error": {
+          "code": "VALIDATION_ERROR",
+          "message": "Invalid product id: \"not-an-object-id\""
+        }
+      }
+order: 2000
+

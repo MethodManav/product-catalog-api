@@ -1,0 +1,38 @@
+$kind: http-example
+name: 200 OK
+request:
+  method: GET
+  url: '{{baseUrl}}/api/products/:id'
+  pathVariables:
+    - key: id
+      value: '6752a1b4e1b0a1234567890a'
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    - key: Content-Type
+      value: application/json; charset=utf-8
+    - key: X-Cache
+      value: HIT
+  body:
+    type: json
+    content: |-
+      {
+        "success": true,
+        "data": {
+          "id": "6752a1b4e1b0a1234567890a",
+          "name": "Wireless Trackball Mouse",
+          "description": "Precision thumb-operated wireless trackball mouse with dual Bluetooth.",
+          "price": 69.99,
+          "category": "electronics",
+          "stock": 25,
+          "isActive": true,
+          "createdAt": "2026-12-06T10:00:00.000Z",
+          "updatedAt": "2026-12-06T10:00:00.000Z"
+        },
+        "meta": {
+          "source": "cache"
+        }
+      }
+order: 1000
+

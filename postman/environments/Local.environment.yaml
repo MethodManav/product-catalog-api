@@ -1,0 +1,18 @@
+name: Local
+values:
+  - key: base_url
+    value: 'http://localhost:3000'
+    enabled: true
+    type: default
+    description: Local Node/Express server URL (default PORT=3000)
+  - key: product_id
+    value: ''
+    enabled: true
+    type: default
+    description: Product ObjectId populated dynamically by Create Product or List Products
+  - key: category
+    value: electronics
+    enabled: true
+    type: default
+    description: Default category filter for product listing
+

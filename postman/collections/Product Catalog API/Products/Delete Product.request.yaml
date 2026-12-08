@@ -1,0 +1,23 @@
+$kind: http-request
+method: DELETE
+url: '{{base_url}}/api/products/:id'
+order: 5000
+pathVariables:
+  - key: id
+    value: '{{product_id}}'
+    description: MongoDB ObjectId of the product to delete
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('Deleted product matches requested id and clears product_id', function () {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.id).to.eql(pm.variables.get('product_id'));
+        pm.collectionVariables.set('product_id', '');
+      });
+

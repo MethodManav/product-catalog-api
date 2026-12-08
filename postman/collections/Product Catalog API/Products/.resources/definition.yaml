@@ -1,0 +1,5 @@
+$kind: collection
+name: Products
+description: CRUD endpoints for the product catalog with pagination, category/active filtering, and Redis cache-aside behavior.
+order: 2000
+

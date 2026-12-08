@@ -1,0 +1,23 @@
+$kind: http-request
+method: POST
+url: '{{baseUrl}}/api/metrics/reset'
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Status code is 200', function () {
+        pm.response.to.have.status(200);
+      });
+
+      pm.test('In-memory counters are reset to zero', function () {
+        const json = pm.response.json();
+        pm.expect(json.success).to.eql(true);
+        pm.expect(json.data.cacheHits).to.eql(0);
+        pm.expect(json.data.cacheMisses).to.eql(0);
+        pm.expect(json.data.cacheErrors).to.eql(0);
+        pm.expect(json.data.cacheHitRate).to.eql(0);
+        pm.expect(json.data.mongoReads).to.eql(0);
+        pm.expect(json.data.mongoWrites).to.eql(0);
+      });
+

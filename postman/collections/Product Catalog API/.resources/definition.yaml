@@ -1,0 +1,35 @@
+$kind: collection
+name: Product Catalog API
+description: |-
+  Product Catalog REST API backed by Express, MongoDB (Mongoose), and Redis cache-aside with single-flight stampede protection and category-aware targeted invalidation.
+
+  ## Response Envelopes
+  - Success: `{ "success": true, "data": ..., "meta": { ... } }`
+  - Error: `{ "success": false, "error": { "code": "...", "message": "...", "details": ... } }`
+
+  ## Cache Headers
+  `GET /api/products` and `GET /api/products/:id` set `X-Cache: HIT` or `X-Cache: MISS` matching `meta.source` (`"cache"` or `"database"`).
+auth:
+  type: noauth
+variables:
+  - key: base_url
+    value: 'http://localhost:3000'
+    description: Base URL for the Product Catalog API
+  - key: product_id
+    value: ''
+    description: Active MongoDB ObjectId used by single-product endpoints (auto-populated by Create Product or List Products)
+  - key: category
+    value: electronics
+    description: Default category filter for list queries
+scripts:
+  - type: http:afterResponse
+    language: text/javascript
+    code: |-
+      pm.test('Response has JSON content type and boolean success envelope', function () {
+        const contentType = pm.response.headers.get('Content-Type') || '';
+        pm.expect(contentType.toLowerCase()).to.include('application/json');
+        const json = pm.response.json();
+        pm.expect(json).to.be.an('object');
+        pm.expect(json.success).to.be.a('boolean');
+      });
+
