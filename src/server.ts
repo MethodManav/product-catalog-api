@@ -14,6 +14,7 @@ async function startServer(): Promise<void> {
       logger.info(`Product Catalog API listening on port ${env.port}`, {
         nodeEnv: env.nodeEnv,
         redisTtlSeconds: env.redisTtlSeconds,
+        cacheInvalidationEnabled: env.cacheInvalidationEnabled,
       });
     });
 

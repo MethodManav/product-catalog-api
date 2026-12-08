@@ -1,4 +1,5 @@
 import { FilterQuery } from 'mongoose';
+import { env } from '../config/env';
 import { IProduct, Product, ProductDTO, ProductLean, toProductDTO } from '../models/Product';
 import { ApiError } from '../utils/apiError';
 import {
@@ -226,6 +227,35 @@ export async function getProductById(id: string): Promise<ProductDetailResult> {
   };
 }
 
+async function invalidateProductCaches(
+  affectedCategories: Array<string | undefined>,
+  productId?: string
+): Promise<void> {
+  if (productId) {
+    bumpDetailEpoch(productId);
+  }
+  bumpListEpoch(affectedCategories);
+
+  if (!env.cacheInvalidationEnabled) {
+    logger.debug('Cache invalidation disabled; skipping Redis invalidation', {
+      productId,
+      affectedCategories,
+    });
+    return;
+  }
+
+  const listPatterns = getAffectedListPatterns(affectedCategories);
+  if (productId) {
+    await Promise.all([
+      cacheService.del(productDetailKey(productId)),
+      cacheService.delByPatterns(listPatterns),
+    ]);
+    return;
+  }
+
+  await cacheService.delByPatterns(listPatterns);
+}
+
 export async function createProduct(input: CreateProductInput): Promise<ProductDTO> {
   metricsService.recordMongoWrite();
   const created = await Product.create({
@@ -237,9 +267,7 @@ export async function createProduct(input: CreateProductInput): Promise<ProductD
     isActive: input.isActive ?? true,
   });
 
-  const affectedCategories = [created.category];
-  bumpListEpoch(affectedCategories);
-  await cacheService.delByPatterns(getAffectedListPatterns(affectedCategories));
+  await invalidateProductCaches([created.category]);
 
   return toProductDTO(created);
 }
@@ -261,14 +289,7 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
     throw ApiError.notFound(`Product with id "${id}" not found`);
   }
 
-  const affectedCategories = [existingCategory, updated.category];
-  bumpDetailEpoch(id);
-  bumpListEpoch(affectedCategories);
-
-  await Promise.all([
-    cacheService.del(productDetailKey(id)),
-    cacheService.delByPatterns(getAffectedListPatterns(affectedCategories)),
-  ]);
+  await invalidateProductCaches([existingCategory, updated.category], id);
 
   return toProductDTO(updated);
 }
@@ -281,14 +302,7 @@ export async function deleteProduct(id: string): Promise<ProductDTO> {
     throw ApiError.notFound(`Product with id "${id}" not found`);
   }
 
-  const affectedCategories = [deleted.category];
-  bumpDetailEpoch(id);
-  bumpListEpoch(affectedCategories);
-
-  await Promise.all([
-    cacheService.del(productDetailKey(id)),
-    cacheService.delByPatterns(getAffectedListPatterns(affectedCategories)),
-  ]);
+  await invalidateProductCaches([deleted.category], id);
 
   return toProductDTO(deleted);
 }

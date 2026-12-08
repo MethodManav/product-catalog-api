@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env } from '../src/config/env';
 import { getRedisClient } from '../src/config/redis';
 import { Product } from '../src/models/Product';
 import * as cacheService from '../src/services/cacheService';
@@ -22,6 +23,7 @@ describe('Redis Cache-Aside, Targeted Invalidation & Single-Flight', () => {
   });
 
   beforeEach(async () => {
+    env.cacheInvalidationEnabled = true;
     await clearTestState();
   });
 
@@ -649,6 +651,241 @@ describe('Redis Cache-Aside, Targeted Invalidation & Single-Flight', () => {
     expect(await getRedisClient().get(productDetailKey(productId))).toBeNull();
 
     // 4. Subsequent GET returns 404 NOT_FOUND
+    const getAfterDelete = await request(app).get(`/api/products/${productId}`);
+    expect(getAfterDelete.status).toBe(404);
+    expect(getAfterDelete.body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('Configurable Cache Invalidation Mode (CACHE_INVALIDATION_ENABLED)', () => {
+  const originalEnvInvalidation = env.cacheInvalidationEnabled;
+
+  beforeAll(async () => {
+    await setupTestEnvironment();
+  });
+
+  beforeEach(async () => {
+    env.cacheInvalidationEnabled = originalEnvInvalidation;
+    await clearTestState();
+  });
+
+  afterEach(() => {
+    env.cacheInvalidationEnabled = originalEnvInvalidation;
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    env.cacheInvalidationEnabled = originalEnvInvalidation;
+    await teardownTestEnvironment();
+  });
+
+  it('parses CACHE_INVALIDATION_ENABLED with safe default true and independent REDIS_TTL_SECONDS', async () => {
+    const prevInvalidation = process.env.CACHE_INVALIDATION_ENABLED;
+    const prevTtl = process.env.REDIS_TTL_SECONDS;
+
+    try {
+      delete process.env.CACHE_INVALIDATION_ENABLED;
+      delete process.env.REDIS_TTL_SECONDS;
+      vi.resetModules();
+      const defaultEnv = (await import('../src/config/env')).env;
+      expect(defaultEnv.cacheInvalidationEnabled).toBe(true);
+      expect(defaultEnv.redisTtlSeconds).toBe(300);
+
+      process.env.CACHE_INVALIDATION_ENABLED = 'false';
+      process.env.REDIS_TTL_SECONDS = '300';
+      vi.resetModules();
+      const disabledEnv = (await import('../src/config/env')).env;
+      expect(disabledEnv.cacheInvalidationEnabled).toBe(false);
+      expect(disabledEnv.redisTtlSeconds).toBe(300);
+
+      process.env.CACHE_INVALIDATION_ENABLED = ' TRUE ';
+      process.env.REDIS_TTL_SECONDS = '60';
+      vi.resetModules();
+      const enabledEnv = (await import('../src/config/env')).env;
+      expect(enabledEnv.cacheInvalidationEnabled).toBe(true);
+      expect(enabledEnv.redisTtlSeconds).toBe(60);
+
+      process.env.CACHE_INVALIDATION_ENABLED = 'invalid';
+      vi.resetModules();
+      await expect(import('../src/config/env')).rejects.toThrow(
+        'Invalid environment variable CACHE_INVALIDATION_ENABLED'
+      );
+    } finally {
+      if (prevInvalidation === undefined) {
+        delete process.env.CACHE_INVALIDATION_ENABLED;
+      } else {
+        process.env.CACHE_INVALIDATION_ENABLED = prevInvalidation;
+      }
+      if (prevTtl === undefined) {
+        delete process.env.REDIS_TTL_SECONDS;
+      } else {
+        process.env.REDIS_TTL_SECONDS = prevTtl;
+      }
+      vi.resetModules();
+    }
+  });
+
+  it('serves stale cached data on GET after PUT when CACHE_INVALIDATION_ENABLED=false while MongoDB is updated', async () => {
+    env.cacheInvalidationEnabled = false;
+
+    const createRes = await request(app).post('/api/products').send({
+      name: 'Baseline Stale PUT Product',
+      description: 'Product used to verify stale reads after PUT when invalidation is disabled.',
+      price: 50.0,
+      category: 'electronics',
+      stock: 20,
+    });
+    expect(createRes.status).toBe(201);
+    const productId = createRes.body.data.id;
+
+    // Warm both detail and list caches (Redis reads/writes remain enabled)
+    const warmDetail = await request(app).get(`/api/products/${productId}`);
+    expect(warmDetail.status).toBe(200);
+    expect(warmDetail.headers['x-cache']).toBe('MISS');
+    expect(warmDetail.body.data.price).toBe(50.0);
+
+    const warmList = await request(app).get('/api/products?page=1&limit=10&category=electronics');
+    expect(warmList.status).toBe(200);
+    expect(warmList.headers['x-cache']).toBe('MISS');
+    expect(warmList.body.data[0].price).toBe(50.0);
+
+    // Update product in MongoDB
+    const updateRes = await request(app).put(`/api/products/${productId}`).send({
+      price: 99.99,
+      stock: 5,
+    });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.data.price).toBe(99.99);
+    expect(updateRes.body.data.stock).toBe(5);
+
+    // MongoDB has the updated data
+    const mongoDoc = await Product.findById(productId).lean();
+    expect(mongoDoc?.price).toBe(99.99);
+    expect(mongoDoc?.stock).toBe(5);
+
+    // Redis keys remain cached with TTL intact
+    const detailTtl = await getRedisClient().ttl(productDetailKey(productId));
+    expect(detailTtl).toBeGreaterThan(0);
+
+    // GET returns stale cached data until TTL expires
+    const staleDetail = await request(app).get(`/api/products/${productId}`);
+    expect(staleDetail.status).toBe(200);
+    expect(staleDetail.headers['x-cache']).toBe('HIT');
+    expect(staleDetail.body.meta.source).toBe('cache');
+    expect(staleDetail.body.data.price).toBe(50.0);
+    expect(staleDetail.body.data.stock).toBe(20);
+
+    const staleList = await request(app).get('/api/products?page=1&limit=10&category=electronics');
+    expect(staleList.status).toBe(200);
+    expect(staleList.headers['x-cache']).toBe('HIT');
+    expect(staleList.body.meta.source).toBe('cache');
+    expect(staleList.body.data[0].price).toBe(50.0);
+  });
+
+  it('serves stale cached data on GET after DELETE when CACHE_INVALIDATION_ENABLED=false while MongoDB document is removed', async () => {
+    env.cacheInvalidationEnabled = false;
+
+    const createRes = await request(app).post('/api/products').send({
+      name: 'Baseline Stale DELETE Product',
+      description: 'Product used to verify stale reads after DELETE when invalidation is disabled.',
+      price: 75.0,
+      category: 'office',
+      stock: 12,
+    });
+    const productId = createRes.body.data.id;
+
+    // Warm detail and list caches
+    const warmDetail = await request(app).get(`/api/products/${productId}`);
+    expect(warmDetail.headers['x-cache']).toBe('MISS');
+
+    const warmList = await request(app).get('/api/products?page=1&limit=10&category=office');
+    expect(warmList.headers['x-cache']).toBe('MISS');
+    expect(warmList.body.data).toHaveLength(1);
+
+    // Delete from MongoDB
+    const deleteRes = await request(app).delete(`/api/products/${productId}`);
+    expect(deleteRes.status).toBe(200);
+    expect(await Product.findById(productId)).toBeNull();
+
+    // GET continues returning stale cached record while TTL is valid
+    const staleDetail = await request(app).get(`/api/products/${productId}`);
+    expect(staleDetail.status).toBe(200);
+    expect(staleDetail.headers['x-cache']).toBe('HIT');
+    expect(staleDetail.body.meta.source).toBe('cache');
+    expect(staleDetail.body.data.id).toBe(productId);
+
+    const staleList = await request(app).get('/api/products?page=1&limit=10&category=office');
+    expect(staleList.status).toBe(200);
+    expect(staleList.headers['x-cache']).toBe('HIT');
+    expect(staleList.body.meta.source).toBe('cache');
+    expect(staleList.body.data).toHaveLength(1);
+  });
+
+  it('skips list cache invalidation on POST when CACHE_INVALIDATION_ENABLED=false while MongoDB stores new product', async () => {
+    env.cacheInvalidationEnabled = false;
+
+    await request(app).post('/api/products').send({
+      name: 'Initial Cached Item',
+      description: 'First product cached in list response.',
+      price: 20.0,
+      category: 'accessories',
+      stock: 10,
+    });
+
+    const warmList = await request(app).get('/api/products?page=1&limit=10&category=accessories');
+    expect(warmList.status).toBe(200);
+    expect(warmList.headers['x-cache']).toBe('MISS');
+    expect(warmList.body.data).toHaveLength(1);
+
+    const secondCreate = await request(app).post('/api/products').send({
+      name: 'Second Uncached Item',
+      description: 'Second product created while cache invalidation is disabled.',
+      price: 30.0,
+      category: 'accessories',
+      stock: 15,
+    });
+    expect(secondCreate.status).toBe(201);
+    expect(await Product.countDocuments({ category: 'accessories' })).toBe(2);
+
+    const staleList = await request(app).get('/api/products?page=1&limit=10&category=accessories');
+    expect(staleList.status).toBe(200);
+    expect(staleList.headers['x-cache']).toBe('HIT');
+    expect(staleList.body.meta.source).toBe('cache');
+    expect(staleList.body.data).toHaveLength(1);
+  });
+
+  it('immediately returns updated data after PUT and 404 after DELETE when CACHE_INVALIDATION_ENABLED=true', async () => {
+    env.cacheInvalidationEnabled = true;
+
+    const createRes = await request(app).post('/api/products').send({
+      name: 'Enabled Mode Product',
+      description: 'Product used to verify immediate invalidation when enabled.',
+      price: 40.0,
+      category: 'audio',
+      stock: 15,
+    });
+    const productId = createRes.body.data.id;
+
+    // Warm caches
+    const firstGet = await request(app).get(`/api/products/${productId}`);
+    expect(firstGet.headers['x-cache']).toBe('MISS');
+    const secondGet = await request(app).get(`/api/products/${productId}`);
+    expect(secondGet.headers['x-cache']).toBe('HIT');
+
+    // PUT invalidates cache -> next GET immediately returns updated data
+    const putRes = await request(app).put(`/api/products/${productId}`).send({ price: 65.0 });
+    expect(putRes.status).toBe(200);
+
+    const getAfterPut = await request(app).get(`/api/products/${productId}`);
+    expect(getAfterPut.status).toBe(200);
+    expect(getAfterPut.headers['x-cache']).toBe('MISS');
+    expect(getAfterPut.body.meta.source).toBe('database');
+    expect(getAfterPut.body.data.price).toBe(65.0);
+
+    // DELETE invalidates cache -> next GET immediately returns 404
+    const deleteRes = await request(app).delete(`/api/products/${productId}`);
+    expect(deleteRes.status).toBe(200);
+
     const getAfterDelete = await request(app).get(`/api/products/${productId}`);
     expect(getAfterDelete.status).toBe(404);
     expect(getAfterDelete.body.error.code).toBe('NOT_FOUND');

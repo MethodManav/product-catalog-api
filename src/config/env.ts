@@ -15,6 +15,22 @@ function parsePositiveInt(value: string | undefined, fallback: number, name: str
   return parsed;
 }
 
+function parseBoolean(value: string | undefined, fallback: boolean, name: string): boolean {
+  if (value === undefined || value.trim() === '') {
+    return fallback;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true') {
+    return true;
+  }
+  if (normalized === 'false') {
+    return false;
+  }
+
+  throw new Error(`Invalid environment variable ${name}: expected "true" or "false", got "${value}"`);
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: parsePositiveInt(process.env.PORT, 3000, 'PORT'),
@@ -26,5 +42,10 @@ export const env = {
   redisTtlSeconds: parsePositiveInt(process.env.REDIS_TTL_SECONDS, 300, 'REDIS_TTL_SECONDS'),
   redisConnectTimeoutMs: parsePositiveInt(process.env.REDIS_CONNECT_TIMEOUT_MS, 1000, 'REDIS_CONNECT_TIMEOUT_MS'),
   redisCommandTimeoutMs: parsePositiveInt(process.env.REDIS_COMMAND_TIMEOUT_MS, 500, 'REDIS_COMMAND_TIMEOUT_MS'),
+  cacheInvalidationEnabled: parseBoolean(
+    process.env.CACHE_INVALIDATION_ENABLED,
+    true,
+    'CACHE_INVALIDATION_ENABLED'
+  ),
 };
 
